@@ -184,6 +184,7 @@ export function useRuntimeFileListForWorktree({
 
     const excludePaths = excludeRequest.paths.length > 0 ? excludeRequest.paths : undefined
     const requestToken = createBrowserUuid()
+    const requestAbortController = new AbortController()
     const requestOperationOwner = operationOwnerRef.current
     const requestContext = {
       settings: { activeRuntimeEnvironmentId: runtimeEnvironmentId },
@@ -195,7 +196,8 @@ export function useRuntimeFileListForWorktree({
     void listRuntimeFiles(requestContext, {
       rootPath: worktreePath,
       excludePaths,
-      requestToken
+      requestToken,
+      signal: requestAbortController.signal
     })
       .then((result) => {
         if (!cancelled) {
@@ -217,6 +219,7 @@ export function useRuntimeFileListForWorktree({
 
     return () => {
       cancelled = true
+      requestAbortController.abort()
       // Why #7721: switching workspaces (or closing the palette) must abort
       // the previous full-tree scan host- and relay-side. Over SSH, abandoned
       // scans otherwise stack up and starve fs.readDir/fs.stat past their

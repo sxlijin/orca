@@ -160,7 +160,8 @@ describe('useRuntimeFileListForWorktree', () => {
       {
         rootPath: '/srv/platform',
         excludePaths: undefined,
-        requestToken: expect.any(String)
+        requestToken: expect.any(String),
+        signal: expect.any(AbortSignal)
       }
     )
     expect(states.at(-1)?.files).toEqual(['packages/app/package.json'])

@@ -951,7 +951,12 @@ export async function searchRuntimeFiles(
 
 export async function listRuntimeFiles(
   context: RuntimeFileOperationArgs,
-  args: { rootPath: string; excludePaths?: string[]; requestToken?: string }
+  args: {
+    rootPath: string
+    excludePaths?: string[]
+    requestToken?: string
+    signal?: AbortSignal
+  }
 ): Promise<string[]> {
   const target = getActiveRuntimeTarget(context.settings)
   if (target.kind !== 'environment' || !context.worktreeId) {
@@ -969,7 +974,7 @@ export async function listRuntimeFiles(
       worktree: toRuntimeWorktreeSelector(context.worktreeId),
       excludePaths: args.excludePaths
     },
-    { timeoutMs: 15_000 }
+    { timeoutMs: 15_000, ...(args.signal === undefined ? {} : { signal: args.signal }) }
   )
 }
 

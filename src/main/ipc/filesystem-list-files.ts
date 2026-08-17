@@ -16,6 +16,10 @@ import {
 } from '../../shared/quick-open-filter'
 import { isQuickOpenReaddirBudgetError } from '../../shared/quick-open-readdir-walk'
 import { buildInstallRgMessage } from '../../shared/quick-open-install-rg'
+import {
+  limitQuickOpenFilesBySerializedBytes,
+  serializedQuickOpenPathBytes
+} from '../../shared/quick-open-transport-budget'
 import { listFilesWithGit } from './filesystem-list-files-git-fallback'
 import {
   absorbPendingRipgrepSpawnError,
@@ -29,7 +33,8 @@ export async function listQuickOpenFiles(
   store: Store,
   excludePaths?: string[],
   signal?: AbortSignal,
-  maxResults?: number
+  maxResults?: number,
+  maxSerializedBytes?: number
 ): Promise<string[]> {
   const authorizedRootPath = await resolveAuthorizedPath(rootPath, store)
   const localGitOptions = getLocalGitOptionsForRegisteredWorktree(
@@ -47,13 +52,16 @@ export async function listQuickOpenFiles(
 
   const listWithoutRipgrep = async (): Promise<string[]> => {
     try {
-      return await listFilesWithGit(
+      const files = await listFilesWithGit(
         authorizedRootPath,
         excludePathPrefixes,
         localGitOptions,
         signal,
         maxResults
       )
+      return maxSerializedBytes === undefined
+        ? files
+        : limitQuickOpenFilesBySerializedBytes(files, maxSerializedBytes)
     } catch (err) {
       if (!isQuickOpenReaddirBudgetError(err)) {
         throw err
@@ -69,6 +77,7 @@ export async function listQuickOpenFiles(
   }
 
   const files = new Set<string>()
+  let serializedBytes = 2 // []
   const children: {
     child: ChildProcess
     isDone: () => boolean
@@ -76,7 +85,7 @@ export async function listQuickOpenFiles(
   }[] = []
   // Why: WSL-routed rg can emit Linux-native absolute paths. UNC repos carry
   // their distro in the path; Windows-path repos carry it in project runtime.
-  const { primary, ignoredPass } = buildRgArgsForQuickOpen({
+  const rgArgs = buildRgArgsForQuickOpen({
     // Why: rg evaluates root-relative exclude globs against cwd only when the
     // search target is cwd-relative. With an absolute target, `!packages/app`
     // filters output after traversal but does not prune the nested worktree.
@@ -86,6 +95,11 @@ export async function listQuickOpenFiles(
     // macOS/Linux for idempotence — it's a no-op there.
     forceSlashSeparator: sep === '\\'
   })
+  // Why: the bounded remote prefix must not depend on filesystem directory-entry order; source
+  // files are still collected before ignored files below, preserving Quick Open's useful paths.
+  const boundedRgSort = maxSerializedBytes === undefined ? [] : ['--sort', 'path']
+  const primary = [...rgArgs.primary, ...boundedRgSort]
+  const ignoredPass = [...rgArgs.ignoredPass, ...boundedRgSort]
 
   const runRg = (args: string[]): Promise<void> => {
     return new Promise((resolve, reject) => {
@@ -114,10 +128,18 @@ export async function listQuickOpenFiles(
         if (shouldExcludeQuickOpenRelPath(relPath, excludePathPrefixes)) {
           return false
         }
+        if (files.has(relPath)) {
+          return false
+        }
         if (maxResults !== undefined && files.size >= maxResults) {
           return true
         }
+        const nextBytes = serializedQuickOpenPathBytes(relPath) + (files.size === 0 ? 0 : 1)
+        if (maxSerializedBytes !== undefined && serializedBytes + nextBytes > maxSerializedBytes) {
+          return true
+        }
         files.add(relPath)
+        serializedBytes += nextBytes
         return maxResults !== undefined && files.size >= maxResults
       }
 
@@ -258,16 +280,19 @@ export async function listQuickOpenFiles(
   }
   try {
     const primaryRun = runRg(primary)
-    if (maxResults === undefined) {
+    if (maxResults === undefined && maxSerializedBytes === undefined) {
       // Why: a pid-less primary proves launch failure; avoid doubling the failed spawn.
       await (children[0]?.child.pid === undefined
         ? primaryRun
         : Promise.all([primaryRun, runRg(ignoredPass)]))
     } else {
-      // Why: ignored-file output can be much larger and faster than the primary
-      // pass; let source files claim the bounded autocomplete budget first.
+      // Why: ignored-file output can be much larger and faster than the primary pass; let source
+      // files claim every bounded autocomplete budget first, including the transport byte cap.
       await primaryRun
-      if (files.size < maxResults) {
+      if (
+        (maxResults === undefined || files.size < maxResults) &&
+        (maxSerializedBytes === undefined || serializedBytes < maxSerializedBytes)
+      ) {
         await runRg(ignoredPass)
       }
     }
@@ -278,7 +303,10 @@ export async function listQuickOpenFiles(
     }
     throw err
   }
-  return Array.from(files).slice(0, maxResults)
+  const result = Array.from(files).slice(0, maxResults)
+  return maxSerializedBytes === undefined
+    ? result
+    : limitQuickOpenFilesBySerializedBytes(result, maxSerializedBytes)
 }
 
 function getQuickOpenRgOutputMode(
