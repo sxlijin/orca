@@ -1302,6 +1302,11 @@ function RemoteBrowserPagePane({
     [lifecycle]
   )
 
+  const isCurrentRemotePageTarget = useCallback(
+    (token: RemoteBrowserOperationToken): boolean => lifecycle.tokens.isCurrentPageTarget(token),
+    [lifecycle]
+  )
+
   useEffect(() => {
     // Why: StrictMode's mount→cleanup→mount leaves mountedRef false; re-arm or operation tokens read stale and the pane wedges.
     mountedRef.current = true
@@ -1866,7 +1871,7 @@ function RemoteBrowserPagePane({
               { timeoutMs: 15_000, suppressFeatureInteraction: true }
             ).then(() => {}),
           release: (button) => {
-            if (!isCurrentRemoteOperationToken(pending.operationToken)) {
+            if (!isCurrentRemotePageTarget(pending.operationToken)) {
               return
             }
             void callRuntimeRpc(
