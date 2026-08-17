@@ -1866,6 +1866,9 @@ function RemoteBrowserPagePane({
               { timeoutMs: 15_000, suppressFeatureInteraction: true }
             ).then(() => {}),
           release: (button) => {
+            if (!isCurrentRemoteOperationToken(pending.operationToken)) {
+              return
+            }
             void callRuntimeRpc(
               pending.target,
               'browser.mouseUp',
