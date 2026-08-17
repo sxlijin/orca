@@ -1,6 +1,7 @@
 import { selectPaletteTypeAliasMatch } from './palette-type-alias-match'
 import { compareBaseSensitivityLocaleText } from './locale-text-collators'
 import { resolveWorktreeDisplayName } from './worktree-default-display-name'
+import type { TuiAgent } from '../../../shared/tui-agent'
 import type { MatchRange } from './worktree-palette-search'
 import type {
   SearchableWorkspaceTab,
@@ -13,6 +14,7 @@ export type WorkspaceTabPaletteSearchResult = {
   worktreeId: string
   groupId: string
   contentType: WorkspaceTabContentType
+  occupantAgent: TuiAgent | null
   title: string
   secondaryText: string
   repoName: string
@@ -126,6 +128,7 @@ export function searchWorkspaceTabs(
       worktreeId: entry.worktree.id,
       groupId: entry.tab.groupId,
       contentType: entry.tab.contentType,
+      occupantAgent: entry.occupantAgent,
       title: entry.title,
       secondaryText: entry.secondaryText,
       repoName: entry.repoName,

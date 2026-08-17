@@ -523,4 +523,23 @@ describe('workspace-tab-palette-search', () => {
       }
     })
   })
+
+  it('stamps grok occupancy from the idle OSC title the sidebar already shows', () => {
+    const titledOnly = buildEntries({
+      tabsByWorktree: { 'wt-1': [makeTerminalTab({ title: 'grok' })] },
+      unifiedTabsByWorktree: { 'wt-1': [makeUnifiedTab({ label: 'grok' })] }
+    })
+    expect(titledOnly[0]?.occupantAgent).toBe('grok')
+    expect(searchWorkspaceTabs(titledOnly, 'grok')[0]?.occupantAgent).toBe('grok')
+  })
+
+  it('does not stamp grok occupancy from a hyphenated filename-style title', () => {
+    const hyphenated = buildEntries({
+      tabsByWorktree: { 'wt-1': [makeTerminalTab({ title: 'session-scanner-grok-parser' })] },
+      unifiedTabsByWorktree: {
+        'wt-1': [makeUnifiedTab({ label: 'session-scanner-grok-parser' })]
+      }
+    })
+    expect(hyphenated[0]?.occupantAgent).toBeNull()
+  })
 })
