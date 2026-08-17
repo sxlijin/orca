@@ -71,6 +71,7 @@ export class AgentSessionJournal {
   private compactedThrough = 0
   private sizeBytes = 0
   private readOnly = false
+  private malformedRows = 0
   /** Serializes sequence assignment with the durable write behind it. */
   private writes: Promise<unknown> = Promise.resolve()
 
@@ -89,6 +90,11 @@ export class AgentSessionJournal {
 
   get isReadOnly(): boolean {
     return this.readOnly
+  }
+
+  /** Log lines skipped on the last open because they failed to parse. */
+  get malformedRowCount(): number {
+    return this.malformedRows
   }
 
   get epoch(): string {
@@ -117,10 +123,23 @@ export class AgentSessionJournal {
     this.compactedThrough = loaded.compactedThrough
     this.sizeBytes = loaded.sizeBytes
     this.readOnly = loaded.readOnly
+    this.malformedRows = loaded.malformedRows
     if (loaded.corrupt && !loaded.readOnly) {
       // A reader that observes a gap rolls the epoch rather than rendering a
       // partial timeline; clients take the snapshot reload they already handle.
       await this.rollEpoch('corruption', this.state.highestFence)
+    }
+    if (this.malformedRows > 0 && !this.readOnly) {
+      // Skipped lines are lost rows: disclose them in the timeline under one
+      // stable identity (reopens upsert the same row) instead of only counting.
+      await this.appendItem(
+        { provider: 'orca', clientMessageId: 'journal-malformed-lines' },
+        {
+          kind: 'status',
+          text: `${this.malformedRows} journal line${this.malformedRows === 1 ? '' : 's'} could not be read and ${this.malformedRows === 1 ? 'was' : 'were'} skipped`
+        },
+        { fence: this.state.highestFence }
+      )
     }
   }
 

@@ -30,6 +30,9 @@ export type JournalLoad = {
   readOnly: boolean
   /** Set when the surviving prefix is unusable and the caller must roll the epoch. */
   corrupt: boolean
+  /** Log lines skipped because they failed to parse (schema-version rows are
+   *  `readOnly`, never counted here). The store discloses these in the timeline. */
+  malformedRows: number
   sizeBytes: number
 }
 
@@ -73,6 +76,7 @@ export async function loadJournal(
     compactedThrough,
     readOnly: log.unreadable,
     corrupt,
+    malformedRows: log.malformed,
     sizeBytes: tailRows.reduce((total, row) => total + journalRowByteLength(row), 0)
   }
 }
@@ -85,6 +89,7 @@ function emptyReadOnlyLoad(sessionId: string): JournalLoad {
     compactedThrough: 0,
     readOnly: true,
     corrupt: false,
+    malformedRows: 0,
     sizeBytes: 0
   }
 }
